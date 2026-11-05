@@ -1,105 +1,109 @@
+version: "2"
 run:
-  timeout: 5m
-  tests: true
   build-tags:
     - sqlite_omit_load_extension
-
+  tests: true
 output:
   formats:
-    - format: colored-line-number
-  print-issued-lines: true
-  print-linter-name: true
-
-linters-settings:
-  errcheck:
-    check-type-assertions: true
-    check-blank: true
-  
-  goconst:
-    min-len: 3
-    min-occurrences: 3
-  
-  gofmt:
-    simplify: true
-  
-  goimports:
-    local-prefixes: triggermesh
-  
-  govet:
-    enable:
-      - shadow
-  
-  gosec:
-    severity: medium
-    confidence: medium
-  
-  misspell:
-    locale: US
-  
-  revive:
-    rules:
-      - name: exported
-        severity: warning
-        disabled: false
-      - name: error-return
-        severity: warning
-        disabled: false
-      - name: if-return
-        severity: warning
-        disabled: false
-      - name: increment-decrement
-        severity: warning
-        disabled: false
-      - name: var-naming
-        severity: warning
-        disabled: false
-
+    text:
+      path: stdout
+      print-linter-name: true
+      print-issued-lines: true
 linters:
   enable:
-    - errcheck
     - goconst
-    - gofmt
-    - goimports
-    - revive
     - gosec
-    - govet
-    - ineffassign
     - misspell
-    - staticcheck
-    - typecheck
-    - unused
+    - revive
   disable:
     - dupl
+    - err113
     - gochecknoglobals
     - gochecknoinits
     - gocritic
     - gocyclo
-    - err113
     - noctx
     - nolintlint
     - rowserrcheck
-    - stylecheck
     - testpackage
     - unconvert
     - unparam
     - whitespace
-
+  settings:
+    staticcheck:
+      # Preserve v1's disabled stylecheck profile after the v2 merger.
+      checks:
+        - all
+        - "-ST*"
+    errcheck:
+      check-type-assertions: true
+      check-blank: true
+    goconst:
+      min-len: 3
+      min-occurrences: 3
+    gosec:
+      severity: medium
+      confidence: medium
+    govet:
+      enable:
+        - shadow
+    misspell:
+      locale: US
+    revive:
+      rules:
+        - name: exported
+          severity: warning
+          disabled: false
+        - name: error-return
+          severity: warning
+          disabled: false
+        - name: if-return
+          severity: warning
+          disabled: false
+        - name: increment-decrement
+          severity: warning
+          disabled: false
+        - name: var-naming
+          severity: warning
+          disabled: false
+  exclusions:
+    generated: lax
+    rules:
+      - linters:
+          - errcheck
+          - gosec
+        path: _test\.go
+      - linters:
+          - errcheck
+        text: Error return value of .((os\.)?std(out|err)\..*|.*Close|.*Flush|os\.Remove(All)?|.*printf?|os\.(Un)?Setenv). is not checked
+    paths:
+      - .*\.pb\.go$
+      - .*\.gen\.go$
+      - bin
+      - data
+      - third_party$
+      - builtin$
+      - examples$
 issues:
-  exclude-dirs:
-    - bin
-    - data
-  exclude-files:
-    - ".*\\.pb\\.go$"
-    - ".*\\.gen\\.go$"
-  exclude-use-default: false
-  exclude-rules:
-    - path: _test\.go
-      linters:
-        - errcheck
-        - gosec
-    - text: "Error return value of .((os\\.)?std(out|err)\\..*|.*Close|.*Flush|os\\.Remove(All)?|.*printf?|os\\.(Un)?Setenv). is not checked"
-      linters:
-        - errcheck
   max-issues-per-linter: 50
   max-same-issues: 10
-
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    gofmt:
+      simplify: true
+    goimports:
+      local-prefixes:
+        - triggermesh
+  exclusions:
+    generated: lax
+    paths:
+      - .*\.pb\.go$
+      - .*\.gen\.go$
+      - bin
+      - data
+      - third_party$
+      - builtin$
+      - examples$

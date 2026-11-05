@@ -33,7 +33,7 @@ TriggerMesh 是一个轻量级、可控、可审计的 CI Build 触发中枢服�
 
 ### 3. 技术栈
 
-- **语言**：Go 1.21+
+- **语言**：Go 1.25+
 - **数据库**：SQLite（可平滑升级 PostgreSQL）
 - **认证**：API Key
 - **日志**：slog（Go 官方日志库）
@@ -49,7 +49,7 @@ TriggerMesh 是一个轻量级、可控、可审计的 CI Build 触发中枢服�
 
 ### 2. 软件要求
 
-- **Go**：1.21+（如果从源码编译）
+- **Go**：1.25+（如果从源码编译）
 - **Docker**：20.10+（如果使用 Docker 部署）
 - **Jenkins**：2.0+（需要集成 Jenkins 时）
 
@@ -253,7 +253,7 @@ curl -H "Authorization: Bearer your-api-key" http://localhost:8080/api/v1/audit
   {
     "id": 1,
     "timestamp": "2026-01-05T22:30:00Z",
-    "api_key": "your-api-key",
+    "api_key": "opaque-caller-identifier",
     "method": "POST",
     "path": "/api/v1/trigger/jenkins",
     "status": 200,

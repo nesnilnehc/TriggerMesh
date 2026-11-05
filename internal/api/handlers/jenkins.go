@@ -1,11 +1,12 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
-	"strings"
 	"time"
 
 	"triggermesh/internal/api/middleware"
@@ -45,99 +46,83 @@ var (
 
 // TriggerJenkinsBuild handles the POST /api/v1/trigger/jenkins request
 func (h *JenkinsHandler) TriggerJenkinsBuild(w http.ResponseWriter, r *http.Request) {
-	// Get API key from context
+	// Parse request body
+	var req TriggerJenkinsBuildRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		logger.Error("Failed to parse request body", "error", err, "request_id", middleware.GetRequestID(r))
+		writeErrorWithRequestID(w, r, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+	if err := validateTriggerRequest(req); err != nil {
+		logger.Error("Invalid trigger request", "error", err, "request_id", middleware.GetRequestID(r))
+		writeErrorWithRequestID(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
+	result, status, triggerErr := h.triggerBuild(r, req)
+	if triggerErr != nil {
+		w.WriteHeader(status)
+	} else {
+		w.WriteHeader(http.StatusOK)
+	}
+	if err := json.NewEncoder(w).Encode(result); err != nil {
+		logger.Error("Failed to encode response", "error", err)
+	}
+}
+
+func validateTriggerRequest(req TriggerJenkinsBuildRequest) error {
+	if req.Job == "" {
+		return errors.New("Job name is required")
+	}
+	if len(req.Job) > 255 {
+		return errors.New("Job name exceeds maximum length of 255 characters")
+	}
+	if !jobNameRegex.MatchString(req.Job) {
+		return errors.New("Invalid job name format: only alphanumeric characters, underscores, hyphens, slashes, and spaces are allowed")
+	}
+	if len(req.Parameters) > 100 {
+		return errors.New("Maximum 100 parameters allowed")
+	}
+	for key, value := range req.Parameters {
+		if key == "" {
+			return errors.New("Parameter key cannot be empty")
+		}
+		if len(key) > 255 {
+			return fmt.Errorf("Parameter key '%s' exceeds maximum length of 255 characters", key)
+		}
+		if !parameterKeyRegex.MatchString(key) {
+			return fmt.Errorf("Invalid parameter key format '%s': only alphanumeric characters, underscores, hyphens, and dots (not leading/trailing/consecutive) are allowed", key)
+		}
+		if len(value) > 10240 {
+			return fmt.Errorf("Parameter value for '%s' exceeds maximum length of 10KB", key)
+		}
+	}
+	return nil
+}
+
+// triggerBuild is shared by REST and MCP after request validation.
+func (h *JenkinsHandler) triggerBuild(r *http.Request, req TriggerJenkinsBuildRequest) (*engine.BuildResult, int, error) {
 	apiKey, ok := r.Context().Value(middleware.APIKeyContextKey).(string)
 	if !ok {
 		apiKey = "unknown"
 	}
-
-	// Get request ID for logging
 	requestID := middleware.GetRequestID(r)
-
-	// Parse request body
-	var req TriggerJenkinsBuildRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		logger.Error("Failed to parse request body", "error", err, "request_id", requestID)
-		writeErrorWithRequestID(w, r, http.StatusBadRequest, "Invalid request body")
-		return
-	}
-
-	// Validate required fields
-	if req.Job == "" {
-		logger.Error("Job name is required", "request_id", requestID)
-		writeErrorWithRequestID(w, r, http.StatusBadRequest, "Job name is required")
-		return
-	}
-
-	// Validate job name length (Jenkins job names are typically limited)
-	if len(req.Job) > 255 {
-		logger.Error("Job name too long", "length", len(req.Job), "request_id", requestID)
-		writeErrorWithRequestID(w, r, http.StatusBadRequest, "Job name exceeds maximum length of 255 characters")
-		return
-	}
-
-	// Validate job name format (supports folder structure: folder/subfolder/job)
-	if !jobNameRegex.MatchString(req.Job) {
-		logger.Error("Invalid job name format", "job", req.Job, "request_id", requestID)
-		writeErrorWithRequestID(w, r, http.StatusBadRequest, "Invalid job name format: only alphanumeric characters, underscores, hyphens, slashes, and spaces are allowed")
-		return
-	}
-
-	// Validate parameters
-	if req.Parameters != nil {
-		// Limit number of parameters
-		if len(req.Parameters) > 100 {
-			logger.Error("Too many parameters", "count", len(req.Parameters), "request_id", requestID)
-			writeErrorWithRequestID(w, r, http.StatusBadRequest, "Maximum 100 parameters allowed")
-			return
-		}
-
-		// Validate parameter keys and values
-		for key, value := range req.Parameters {
-			// Validate parameter key is not empty
-			if key == "" {
-				logger.Error("Parameter key cannot be empty", "request_id", requestID)
-				writeErrorWithRequestID(w, r, http.StatusBadRequest, "Parameter key cannot be empty")
-				return
-			}
-
-			// Validate parameter key length
-			if len(key) > 255 {
-				logger.Error("Parameter key too long", "key", key, "length", len(key), "request_id", requestID)
-				writeErrorWithRequestID(w, r, http.StatusBadRequest, fmt.Sprintf("Parameter key '%s' exceeds maximum length of 255 characters", key))
-				return
-			}
-
-			// Validate parameter key format (no leading/trailing dots, no consecutive dots)
-			if !parameterKeyRegex.MatchString(key) {
-				logger.Error("Invalid parameter key format", "key", key, "request_id", requestID)
-				writeErrorWithRequestID(w, r, http.StatusBadRequest, fmt.Sprintf("Invalid parameter key format '%s': only alphanumeric characters, underscores, hyphens, and dots (not leading/trailing/consecutive) are allowed", key))
-				return
-			}
-
-			// Additional validation: check for leading/trailing dots and consecutive dots
-			if strings.HasPrefix(key, ".") || strings.HasSuffix(key, ".") || strings.Contains(key, "..") {
-				logger.Error("Invalid parameter key format", "key", key, "request_id", requestID, "reason", "leading/trailing/consecutive dots not allowed")
-				writeErrorWithRequestID(w, r, http.StatusBadRequest, fmt.Sprintf("Invalid parameter key format '%s': dots cannot be leading, trailing, or consecutive", key))
-				return
-			}
-
-			// Validate parameter value length (limit to 10KB per parameter)
-			if len(value) > 10240 {
-				logger.Error("Parameter value too long", "key", key, "length", len(value), "request_id", requestID)
-				writeErrorWithRequestID(w, r, http.StatusBadRequest, fmt.Sprintf("Parameter value for '%s' exceeds maximum length of 10KB", key))
-				return
-			}
-		}
-	}
 
 	// Trigger the build
 	var result *engine.BuildResult
 	var err error
-	if routed, ok := h.jenkinsEngine.(interface {
+	ctx := engine.WithRequestID(r.Context(), requestID)
+	if contextual, ok := h.jenkinsEngine.(interface {
+		TriggerBuildOnContext(context.Context, string, string, map[string]string) (*engine.BuildResult, error)
+	}); ok {
+		result, err = contextual.TriggerBuildOnContext(ctx, req.Jenkins, req.Job, req.Parameters)
+	} else if routed, ok := h.jenkinsEngine.(interface {
 		TriggerBuildOn(string, string, map[string]string) (*engine.BuildResult, error)
 	}); ok {
 		result, err = routed.TriggerBuildOn(req.Jenkins, req.Job, req.Parameters)
+	} else if contextual, ok := h.jenkinsEngine.(interface {
+		TriggerBuildContext(context.Context, string, map[string]string) (*engine.BuildResult, error)
+	}); ok {
+		result, err = contextual.TriggerBuildContext(ctx, req.Job, req.Parameters)
 	} else {
 		result, err = h.jenkinsEngine.TriggerBuild(req.Job, req.Parameters)
 	}
@@ -160,18 +145,18 @@ func (h *JenkinsHandler) TriggerJenkinsBuild(w http.ResponseWriter, r *http.Requ
 			Result:    "failed",
 			Error:     err.Error(),
 		}
-		if err := storage.InsertAuditLog(auditLog); err != nil {
-			logger.Error("Failed to insert audit log", "error", err)
+		if auditErr := storage.InsertAuditLog(auditLog); auditErr != nil {
+			logger.Error("Failed to insert audit log", "error", auditErr)
 		}
 
-		w.WriteHeader(status)
-		if err := json.NewEncoder(w).Encode(result); err != nil {
-			logger.Error("Failed to encode response", "error", err)
-		}
-		return
+		return result, status, err
 	}
 
-	// Log the success to audit logs
+	auditResult, auditError := "success", ""
+	if result == nil || !result.Success {
+		auditResult, auditError = "failed", "CI engine did not acknowledge the trigger"
+		logger.Error(auditError, "job", req.Job, "request_id", requestID)
+	}
 	auditLog := models.AuditLog{
 		Timestamp: time.Now(),
 		APIKey:    apiKey,
@@ -180,17 +165,14 @@ func (h *JenkinsHandler) TriggerJenkinsBuild(w http.ResponseWriter, r *http.Requ
 		Status:    http.StatusOK,
 		JobName:   req.Job,
 		Params:    marshalParams(req.Parameters),
-		Result:    "success",
+		Result:    auditResult,
+		Error:     auditError,
 	}
-	if err := storage.InsertAuditLog(auditLog); err != nil {
-		logger.Error("Failed to insert audit log", "error", err)
+	if auditErr := storage.InsertAuditLog(auditLog); auditErr != nil {
+		logger.Error("Failed to insert audit log", "error", auditErr)
 	}
 
-	// Return the result
-	w.WriteHeader(http.StatusOK)
-	if err := json.NewEncoder(w).Encode(result); err != nil {
-		logger.Error("Failed to encode response", "error", err)
-	}
+	return result, http.StatusOK, nil
 }
 
 // marshalParams marshals parameters to a JSON string

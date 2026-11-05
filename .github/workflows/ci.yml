@@ -18,7 +18,7 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v5
       with:
-        go-version: '1.21'
+        go-version: '1.25'
         cache-dependency-path: go.sum
 
     - name: Install build dependencies
@@ -35,10 +35,10 @@ jobs:
         CGO_ENABLED: 1
 
     - name: Run golangci-lint
-      uses: golangci/golangci-lint-action@v6
+      uses: golangci/golangci-lint-action@4afd733a84b1f43292c63897423277bb7f4313a9 # v8
       with:
-        version: latest
-        args: --timeout=5m --out-format=colored-line-number
+        version: v2.5.0
+        args: --timeout=5m
       env:
         CGO_ENABLED: 1
 
@@ -53,7 +53,7 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v5
       with:
-        go-version: '1.21'
+        go-version: '1.25'
         cache-dependency-path: go.sum
 
     - name: Install build dependencies
@@ -108,7 +108,7 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v5
       with:
-        go-version: '1.21'
+        go-version: '1.25'
 
     - name: Run Gosec Security Scanner
       uses: securego/gosec@master
@@ -135,7 +135,7 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v5
       with:
-        go-version: '1.21'
+        go-version: '1.25'
         cache-dependency-path: go.sum
 
     - name: Install build dependencies

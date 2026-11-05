@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Provide a remote `/mcp` Streamable HTTP endpoint with one `trigger_build` tool, using existing API keys and shared trigger validation, routing, and auditing.
+- Distinguish accepted, rejected, and unknown trigger outcomes without automatically retrying CI requests.
+
+### Changed
+
+- Require Go 1.25 or later to build the gateway with the official MCP Go SDK.
+- Store one-way caller fingerprints in new audit records and return opaque identifiers for legacy records; audit API keys are no longer usable credentials.
+- Preserve trigger cancellation and request correlation through Jenkins discovery and submission.
+- Reject Jenkins HTTP redirects instead of replaying trigger submissions or forwarding credentials.
+
 ### Planned
 
 - Support for more CI engines (GitLab CI, GitHub Actions, CircleCI, Travis CI)

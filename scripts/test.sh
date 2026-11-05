@@ -66,12 +66,12 @@ check_go_env() {
     GO_VERSION=$(go version | awk '{print $3}')
     print_info "Go 版本: $GO_VERSION"
     
-    # 检查 Go 版本是否 >= 1.21
+    # 检查 Go 版本是否 >= 1.25
     GO_MAJOR=$(echo $GO_VERSION | sed 's/go//' | cut -d. -f1)
     GO_MINOR=$(echo $GO_VERSION | sed 's/go//' | cut -d. -f2)
     
-    if [ "$GO_MAJOR" -lt 1 ] || ([ "$GO_MAJOR" -eq 1 ] && [ "$GO_MINOR" -lt 21 ]); then
-        print_warning "建议使用 Go 1.21 或更高版本"
+    if [ "$GO_MAJOR" -lt 1 ] || ([ "$GO_MAJOR" -eq 1 ] && [ "$GO_MINOR" -lt 25 ]); then
+        print_warning "建议使用 Go 1.25 或更高版本"
     fi
     
     echo ""

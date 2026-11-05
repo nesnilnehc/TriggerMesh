@@ -46,7 +46,7 @@ func (r *RoutingTrigger) namedInstance(name string) (JobEngine, error) {
 	return nil, &RouteError{http.StatusBadRequest, fmt.Sprintf("unknown Jenkins instance %q", name)}
 }
 
-func (r *RoutingTrigger) resolve(job, requested string) (string, JobEngine, error) {
+func (r *RoutingTrigger) resolve(ctx context.Context, job, requested string) (string, JobEngine, error) {
 	if requested != "" {
 		target, err := r.namedInstance(requested)
 		return requested, target, err
@@ -68,7 +68,7 @@ func (r *RoutingTrigger) resolve(job, requested string) (string, JobEngine, erro
 		wg.Add(1)
 		go func(name string, target JobEngine) {
 			defer wg.Done()
-			exists, err := target.JobExists(context.Background(), job)
+			exists, err := target.JobExists(ctx, job)
 			results <- lookup{name, exists, err}
 		}(name, target)
 	}
@@ -104,11 +104,29 @@ func (r *RoutingTrigger) TriggerBuild(job string, params map[string]string) (*en
 
 // TriggerBuildOn lets a request select one configured Jenkins instance.
 func (r *RoutingTrigger) TriggerBuildOn(requested, job string, params map[string]string) (*engine.BuildResult, error) {
-	name, target, err := r.resolve(job, requested)
+	return r.TriggerBuildOnContext(context.Background(), requested, job, params)
+}
+
+// TriggerBuildOnContext preserves request cancellation and correlation during lookup and triggering.
+func (r *RoutingTrigger) TriggerBuildOnContext(ctx context.Context, requested, job string, params map[string]string) (*engine.BuildResult, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	name, target, err := r.resolve(ctx, job, requested)
 	if err != nil {
 		return &engine.BuildResult{Success: false, Message: err.Error()}, err
 	}
-	result, err := target.TriggerBuild(job, params)
+	if err = ctx.Err(); err != nil {
+		return nil, err
+	}
+	var result *engine.BuildResult
+	if contextual, ok := target.(interface {
+		TriggerBuildContext(context.Context, string, map[string]string) (*engine.BuildResult, error)
+	}); ok {
+		result, err = contextual.TriggerBuildContext(ctx, job, params)
+	} else {
+		result, err = target.TriggerBuild(job, params)
+	}
 	if result != nil {
 		result.Jenkins = name
 		if name != r.defaultName && result.BuildID != "" {

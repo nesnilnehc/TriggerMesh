@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"triggermesh/internal/api/handlers"
@@ -46,6 +47,7 @@ func NewRouter(
 				"/health - Health check",
 				"/api/v1/trigger/jenkins - Trigger Jenkins build",
 				"/api/v1/audit - Get audit logs",
+				"/mcp - MCP trigger tool (Streamable HTTP)",
 			},
 		}); err != nil {
 			logger.Error("Failed to encode response", "error", err)
@@ -82,6 +84,7 @@ func NewRouter(
 
 	// Audit routes
 	mux.Handle("/api/v1/audit", authMiddleware.Middleware(http.HandlerFunc(auditHandler.GetAuditLogs)))
+	mux.Handle("/mcp", authMiddleware.Middleware(protectMCPOrigins(cfg.Server.AllowedOrigins, jenkinsHandler.MCPHandler(cfg.Server.MaxBodySize))))
 
 	return &Router{
 		mux:            mux,
@@ -138,7 +141,8 @@ func (r *Router) corsMiddleware(next http.Handler) http.Handler {
 		// Allow it to proceed without CORS headers
 
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, MCP-Protocol-Version")
+		w.Header().Set("Access-Control-Expose-Headers", "X-Request-ID")
 
 		// Handle OPTIONS requests for CORS preflight
 		if req.Method == http.MethodOptions {
@@ -148,6 +152,32 @@ func (r *Router) corsMiddleware(next http.Handler) http.Handler {
 
 		// Call the next handler
 		next.ServeHTTP(w, req)
+	})
+}
+
+func protectMCPOrigins(allowed []string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin := r.Header.Get("Origin")
+		if origin != "" {
+			u, err := url.Parse(origin)
+			valid := err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" && u.User == nil && u.Path == "" && u.RawQuery == "" && !u.ForceQuery && u.Fragment == ""
+			trusted := false
+			if valid {
+				scheme := "http"
+				if r.TLS != nil {
+					scheme = "https"
+				}
+				trusted = u.Scheme == scheme && strings.EqualFold(u.Host, r.Host)
+				for _, candidate := range allowed {
+					trusted = trusted || strings.EqualFold(origin, candidate)
+				}
+			}
+			if !trusted {
+				http.Error(w, "Forbidden: untrusted Origin", http.StatusForbidden)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
 	})
 }
 

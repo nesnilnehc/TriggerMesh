@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"triggermesh/internal/config"
+	"triggermesh/internal/engine"
 	"triggermesh/internal/logger"
 )
 
@@ -30,6 +31,8 @@ func NewClient(cfg config.JenkinsConfig) *Client {
 	timeout := time.Duration(cfg.Timeout) * time.Second
 	client := &http.Client{
 		Timeout: timeout,
+		// A redirect must not replay a trigger or forward CI credentials and parameters.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 
 	// Normalize URL: remove trailing slash to avoid double slashes in paths
@@ -47,7 +50,7 @@ func NewClient(cfg config.JenkinsConfig) *Client {
 // treated as absence, because that could select the wrong Jenkins instance.
 func (c *Client) JobExists(ctx context.Context, jobName string) (bool, error) {
 	path := jobPath(jobName) + "/api/json?tree=name"
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url+path, nil)
+	req, err := c.newRequest(ctx, http.MethodGet, c.url+path, nil)
 	if err != nil {
 		return false, err
 	}
@@ -95,7 +98,7 @@ func (c *Client) doRequest(ctx context.Context, method, path string, body interf
 	}
 
 	// Create the request with context
-	req, err := http.NewRequestWithContext(ctx, method, url, reqBody)
+	req, err := c.newRequest(ctx, method, url, reqBody)
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +126,7 @@ func (c *Client) doRequest(ctx context.Context, method, path string, body interf
 
 	// Check if the response status is successful
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		logger.Error("Jenkins API request failed", "status", resp.Status, "body", string(respBody), "url", url)
+		logger.Debug("Jenkins API request failed", "status", resp.Status, "request_id", engine.RequestID(ctx))
 		return nil, formatJenkinsError(resp.StatusCode, string(respBody))
 	}
 
@@ -155,7 +158,7 @@ func (c *Client) doBuildRequest(ctx context.Context, buildPath string) (string, 
 	reqBody := strings.NewReader(formData.Encode())
 
 	// Create the request with context
-	req, err := http.NewRequestWithContext(ctx, "POST", fullURL, reqBody)
+	req, err := c.newRequest(ctx, "POST", fullURL, reqBody)
 	if err != nil {
 		return "", "", err
 	}
@@ -187,7 +190,7 @@ func (c *Client) doBuildRequest(ctx context.Context, buildPath string) (string, 
 
 	// Check if the response status is successful
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		logger.Error("Jenkins build request failed", "status", resp.Status, "body", string(respBody), "url", fullURL)
+		logger.Debug("Jenkins build request failed", "status", resp.Status, "request_id", engine.RequestID(ctx))
 		return "", "", formatJenkinsError(resp.StatusCode, string(respBody))
 	}
 
@@ -210,7 +213,7 @@ func (c *Client) doParameterizedRequest(ctx context.Context, buildPath string, p
 	}
 
 	// Create the request with form-encoded body and context
-	req, err := http.NewRequestWithContext(ctx, "POST", fullURL, strings.NewReader(formData.Encode()))
+	req, err := c.newRequest(ctx, "POST", fullURL, strings.NewReader(formData.Encode()))
 	if err != nil {
 		return "", "", err
 	}
@@ -245,7 +248,7 @@ func (c *Client) doParameterizedRequest(ctx context.Context, buildPath string, p
 
 	// Check if the response status is successful
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		logger.Error("Jenkins parameterized build request failed", "status", resp.Status, "body", string(respBody), "url", fullURL)
+		logger.Debug("Jenkins parameterized build request failed", "status", resp.Status, "request_id", engine.RequestID(ctx))
 		return "", "", formatJenkinsError(resp.StatusCode, string(respBody))
 	}
 
@@ -261,7 +264,7 @@ func (c *Client) doParameterizedRequest(ctx context.Context, buildPath string, p
 func (c *Client) getCrumb(ctx context.Context) (string, string, error) {
 	crumbURL := c.url + "/crumbIssuer/api/json"
 
-	req, err := http.NewRequestWithContext(ctx, "GET", crumbURL, nil)
+	req, err := c.newRequest(ctx, "GET", crumbURL, nil)
 	if err != nil {
 		return "", "", err
 	}
@@ -296,6 +299,17 @@ func (c *Client) getCrumb(ctx context.Context) (string, string, error) {
 	}
 
 	return crumbField, crumbData.Crumb, nil
+}
+
+func (c *Client) newRequest(ctx context.Context, method, target string, body io.Reader) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, method, target, body)
+	if err != nil {
+		return nil, err
+	}
+	if id := engine.RequestID(ctx); id != "" {
+		req.Header.Set("X-Request-ID", id)
+	}
+	return req, nil
 }
 
 // extractBuildInfo extracts build ID and URL from Jenkins Location header

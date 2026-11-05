@@ -36,6 +36,11 @@ func (t *Trigger) JobExists(ctx context.Context, jobName string) (bool, error) {
 
 // TriggerBuild triggers a Jenkins build for the given job with the provided parameters
 func (t *Trigger) TriggerBuild(jobName string, params map[string]string) (*engine.BuildResult, error) {
+	return t.TriggerBuildContext(context.Background(), jobName, params)
+}
+
+// TriggerBuildContext triggers a job with the caller's deadline and correlation context.
+func (t *Trigger) TriggerBuildContext(ctx context.Context, jobName string, params map[string]string) (*engine.BuildResult, error) {
 	// Validate job name
 	if jobName == "" {
 		return &engine.BuildResult{
@@ -66,8 +71,6 @@ func (t *Trigger) TriggerBuild(jobName string, params map[string]string) (*engin
 	var buildURL string
 	var err error
 
-	// Use context.Background() for now (can be improved to accept context from handler)
-	ctx := context.Background()
 	if len(params) > 0 {
 		buildID, buildURL, err = t.client.doParameterizedRequest(ctx, buildPath, params)
 	} else {

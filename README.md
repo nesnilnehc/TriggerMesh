@@ -1,7 +1,7 @@
 # TriggerMesh
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Go Version](https://img.shields.io/badge/Go-1.21+-00ADD8?style=flat&logo=go)](https://golang.org)
+[![Go Version](https://img.shields.io/badge/Go-1.25+-00ADD8?style=flat&logo=go)](https://golang.org)
 [![CI](https://github.com/nesnilnehc/triggermesh/workflows/CI/badge.svg)](https://github.com/nesnilnehc/triggermesh/actions)
 [![Codecov](https://codecov.io/gh/nesnilnehc/triggermesh/branch/main/graph/badge.svg)](https://codecov.io/gh/nesnilnehc/triggermesh)
 
@@ -279,6 +279,64 @@ Authorization: Bearer your-api-key
 }
 ```
 
+## Remote MCP Interface
+
+The gateway provides a Streamable HTTP MCP endpoint at **`https://your-triggermesh-gateway/mcp`**, exposing exactly one tool: `trigger_build`. Users need only the endpoint and an existing TriggerMesh API key. No local binary or Go installation is required.
+
+In an MCP client supporting remote Streamable HTTP and custom authentication headers, configure:
+
+- URL: `https://your-triggermesh-gateway/mcp`
+- Header: `Authorization: Bearer your-api-key`
+
+For clients using a JSON `mcpServers` configuration with `url` and `headers` fields:
+
+```json
+{
+  "mcpServers": {
+    "triggermesh": {
+      "url": "https://your-triggermesh-gateway/mcp",
+      "headers": {
+        "Authorization": "Bearer your-api-key"
+      }
+    }
+  }
+}
+```
+
+Use the client's secret storage for the API key; never commit a real key. Client-specific configuration fields may differ. This endpoint uses the existing API key mechanism, not OAuth discovery; clients that only support OAuth-based remote servers cannot use this configuration.
+
+Tool arguments follow the REST trigger API:
+
+```json
+{
+  "job": "team/build",
+  "jenkins": "secondary",
+  "parameters": { "REF": "abc123" }
+}
+```
+
+Only `job` is required. `jenkins` and `parameters` are optional; parameter values must be strings. Instance selection, validation, execution, and auditing are shared with the REST trigger handler. Available jobs and side effects depend on the gateway credentials and pipeline: triggering a job may publish or deploy. MCP adds no project-level authorization or approval policy.
+
+The tool returns structured output and a matching JSON text result:
+
+| `status` | Meaning |
+| --- | --- |
+| `accepted` | The gateway acknowledged the trigger. This is **not** build or publication success. |
+| `rejected` | The request was refused. Check `http_status` and `message`. |
+| `unknown` | Acceptance could not be confirmed, for example after a CI timeout or lookup failure. Check the CI system before submitting another trigger. |
+
+Errors set MCP `isError`. `http_status` describes the trigger outcome, while the MCP HTTP exchange itself may return 200. `request_id` identifies the HTTP request; instance and build references are included only when supplied by the CI adapter. An accepted trigger may have no build reference yet. The gateway never automatically retries a trigger and exposes no MCP build-status, log, artifact, or release-management tools.
+
+For gateway operators:
+
+- Build with Go 1.25+ or use an image built from this source. `/mcp` is included in the gateway binary and container; no separate process is needed.
+- Expose the endpoint over HTTPS. A reverse proxy must preserve the `Authorization` header and allow POST and OPTIONS, with a response timeout sufficient for the configured CI API timeouts.
+- Requests are stateless and authenticated individually; no sticky sessions are required. GET for a standalone SSE stream and DELETE return 405. Legacy HTTP+SSE transport is not provided.
+- If a request supplies `Origin`, it must match the gateway origin or an explicit `server.allowed_origins` entry. Configure trusted browser origins explicitly, including the public HTTPS origin when TLS terminates at a proxy. Native clients may omit `Origin`.
+- `server.max_body_size` also limits MCP requests. Existing API keys retain their existing access scope.
+- Audit responses retain the `api_key` field as an opaque caller identifier, not an authentication credential. New records do not store the raw key; legacy records are masked on read. Existing databases and backups may still hold historical plaintext and need separate operational cleanup. Legacy and newly written records may use different identifiers.
+- Configure each Jenkins instance with its final API base URL. HTTP redirects are rejected to prevent replaying trigger requests or forwarding credentials to another endpoint.
+
 ## Configuration Reference
 
 ### Server Configuration
@@ -317,7 +375,7 @@ Before deployment, verify each instance's credentials with a read-only job looku
 
 ### Requirements
 
-- Go 1.21+ (slog requires Go 1.21+)
+- Go 1.25+ (required by the MCP Go SDK)
 - SQLite 3+ (optional, for local development)
 - Docker (optional, for containerized testing)
 

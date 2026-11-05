@@ -1,7 +1,7 @@
 # TriggerMesh
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Go Version](https://img.shields.io/badge/Go-1.21+-00ADD8?style=flat&logo=go)](https://golang.org)
+[![Go Version](https://img.shields.io/badge/Go-1.25+-00ADD8?style=flat&logo=go)](https://golang.org)
 [![CI](https://github.com/nesnilnehc/triggermesh/workflows/CI/badge.svg)](https://github.com/nesnilnehc/triggermesh/actions)
 [![Codecov](https://codecov.io/gh/nesnilnehc/triggermesh/branch/main/graph/badge.svg)](https://codecov.io/gh/nesnilnehc/triggermesh)
 
@@ -279,6 +279,64 @@ Authorization: Bearer your-api-key
 }
 ```
 
+## 远程 MCP 接口
+
+网关内置 Streamable HTTP MCP 入口 **`https://your-triggermesh-gateway/mcp`**，仅提供一个工具 `trigger_build`。用户只需配置入口地址和现有 TriggerMesh API Key，无需本地程序或 Go 环境。
+
+在支持远程 Streamable HTTP 和自定义认证请求头的 MCP 客户端中配置：
+
+- URL：`https://your-triggermesh-gateway/mcp`
+- 请求头：`Authorization: Bearer your-api-key`
+
+如果客户端使用包含 `url` 和 `headers` 字段的 `mcpServers` JSON 配置，可参考：
+
+```json
+{
+  "mcpServers": {
+    "triggermesh": {
+      "url": "https://your-triggermesh-gateway/mcp",
+      "headers": {
+        "Authorization": "Bearer your-api-key"
+      }
+    }
+  }
+}
+```
+
+API Key 应通过客户端安全存储配置，实际凭据不得提交到版本库。具体配置字段以客户端为准。此入口使用现有 API Key 鉴权，不提供 OAuth 发现流程；仅支持 OAuth 远程服务的客户端无法通过上述方式接入。
+
+工具参数沿用 REST 触发接口：
+
+```json
+{
+  "job": "team/build",
+  "jenkins": "secondary",
+  "parameters": { "REF": "abc123" }
+}
+```
+
+只有 `job` 必填，`jenkins` 和 `parameters` 可省略；任务参数值必须为字符串。实例选择、校验、执行和审计与 REST 触发处理共用实现。可执行任务及其副作用取决于网关凭据和流水线，触发任务可能导致发布或部署。MCP 不增加项目级授权或审批策略。
+
+工具同时返回结构化结果及内容一致的 JSON 文本：
+
+| `status` | 含义 |
+| --- | --- |
+| `accepted` | 网关已确认触发请求，不代表构建或发布成功。 |
+| `rejected` | 请求已被拒绝，可根据 `http_status` 和 `message` 排查。 |
+| `unknown` | 无法确认是否已接受触发，例如 CI 请求超时或实例查询失败。再次提交前，应先核对 CI 系统。 |
+
+错误结果设置 MCP `isError`。`http_status` 表示触发结果对应的状态，MCP HTTP 通信本身仍可能返回 200。`request_id` 用于定位本次 HTTP 请求；实例及构建引用仅在 CI 适配器提供时返回。已接受的触发请求可能尚无构建引用。网关不会自动重试触发，也不提供构建状态、日志、制品或发布管理 MCP 工具。
+
+网关维护者需注意：
+
+- 使用 Go 1.25+ 构建，或使用基于本次源码构建的镜像。网关二进制及容器均包含 `/mcp`，无需单独启动进程。
+- 远程入口通过 HTTPS 提供。反向代理需透传 `Authorization` 请求头，允许 POST 和 OPTIONS，并根据 CI API 超时配置留足响应等待时间。
+- 请求无状态，每次独立鉴权，无需会话粘滞。用于独立 SSE 流的 GET 及 DELETE 返回 405，不提供旧版 HTTP+SSE 传输。
+- 请求携带 `Origin` 时，必须匹配网关同源地址或明确配置的 `server.allowed_origins`。浏览器来源需明确加入可信列表；由代理终止 TLS 时，也应配置对外 HTTPS 来源。原生客户端可不携带 `Origin`。
+- `server.max_body_size` 同样限制 MCP 请求体；现有 API Key 的访问范围保持一致。
+- 审计响应保留 `api_key` 字段，其值为不可用于鉴权的调用方标识。新记录不保存原始凭据，历史记录查询时也会脱敏。已有数据库及备份可能仍保存历史明文，需另行按运维策略清理；历史记录与新记录的标识可能不同。
+- Jenkins 实例需配置最终 API 基础地址。客户端拒绝 HTTP 重定向，避免重复发送触发请求或将凭据转发到其他入口。
+
 ## 配置说明
 
 ### 服务器配置
@@ -317,7 +375,7 @@ Authorization: Bearer your-api-key
 
 ### 环境要求
 
-- Go 1.21+ （使用 slog 需要 Go 1.21+）
+- Go 1.25+ （MCP Go SDK 要求）
 - SQLite 3+ （可选，用于本地开发）
 - Docker （可选，用于容器化测试）
 

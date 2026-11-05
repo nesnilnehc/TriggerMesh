@@ -17,6 +17,27 @@ type recordingEngine struct {
 	triggerErr error
 }
 
+type cancelLookupEngine struct {
+	recordingEngine
+	cancel context.CancelFunc
+}
+
+func (e *cancelLookupEngine) JobExists(context.Context, string) (bool, error) {
+	e.cancel()
+	return true, nil
+}
+
+func TestRoutingDoesNotTriggerAfterLookupCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	match := &cancelLookupEngine{cancel: cancel}
+	router := NewRoutingTrigger("primary", map[string]JobEngine{"primary": &recordingEngine{}, "secondary": match})
+	_, err := router.TriggerBuildOnContext(ctx, "", "build", nil)
+	if !errors.Is(err, context.Canceled) || len(match.jobs) != 0 {
+		t.Fatalf("lookup cancellation must stop submission: err=%v, jobs=%v", err, match.jobs)
+	}
+}
+
 func (e *recordingEngine) JobExists(_ context.Context, _ string) (bool, error) {
 	return e.exists, e.lookupErr
 }
