@@ -255,7 +255,7 @@ components:
           example: "2026-01-13T10:00:00Z"
         api_key:
           type: string
-          description: API key used (may be masked)
+          description: Opaque caller identifier; never an API credential. Treat the value as non-reversible and do not use it for authentication.
           example: "***"
         method:
           type: string

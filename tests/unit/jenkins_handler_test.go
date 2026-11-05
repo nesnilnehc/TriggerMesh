@@ -782,7 +782,7 @@ func TestTriggerJenkinsBuildWithAPIKeyNotInContext(t *testing.T) {
 		t.Fatalf("Failed to get audit logs: %v", err)
 	}
 
-	if len(logs) > 0 && logs[0].APIKey != "unknown" {
-		t.Errorf("Expected API key 'unknown', got %q", logs[0].APIKey)
+	if len(logs) > 0 && (logs[0].APIKey == "unknown" || logs[0].APIKey == "") {
+		t.Error("Expected an opaque audit identifier for the unauthenticated test context")
 	}
 }

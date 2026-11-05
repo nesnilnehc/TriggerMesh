@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"crypto/sha256"
 	"database/sql"
 	"fmt"
 	"time"
@@ -88,7 +89,7 @@ func InsertAuditLog(log models.AuditLog) error {
 	_, err := db.Exec(
 		`INSERT INTO audit_logs (timestamp, api_key, method, path, status, job_name, params, result, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		timestampStr,
-		log.APIKey,
+		auditKeyID(log.APIKey),
 		log.Method,
 		log.Path,
 		log.Status,
@@ -155,6 +156,9 @@ func GetAuditLogs(limit, offset int) ([]models.AuditLog, error) {
 			}
 		}
 		log.Timestamp = timestamp
+		// Always derive a read ID, including for legacy rows. A stored prefix
+		// cannot establish that a value is not an actual credential.
+		log.APIKey = auditKeyID(log.APIKey)
 
 		logs = append(logs, log)
 	}
@@ -164,6 +168,11 @@ func GetAuditLogs(limit, offset int) ([]models.AuditLog, error) {
 	}
 
 	return logs, nil
+}
+
+func auditKeyID(key string) string {
+	digest := sha256.Sum256([]byte(key))
+	return fmt.Sprintf("sha256:%x", digest)
 }
 
 // Ping checks the database connection
