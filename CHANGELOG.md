@@ -7,18 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-
-- Provide a remote `/mcp` Streamable HTTP endpoint with one `trigger_build` tool, using existing API keys and shared trigger validation, routing, and auditing.
-- Distinguish accepted, rejected, and unknown trigger outcomes without automatically retrying CI requests.
-
-### Changed
-
-- Require Go 1.25 or later to build the gateway with the official MCP Go SDK.
-- Store one-way caller fingerprints in new audit records and return opaque identifiers for legacy records; audit API keys are no longer usable credentials.
-- Preserve trigger cancellation and request correlation through Jenkins discovery and submission.
-- Reject Jenkins HTTP redirects instead of replaying trigger submissions or forwarding credentials.
-
 ### Planned
 
 - Support for more CI engines (GitLab CI, GitHub Actions, CircleCI, Travis CI)
@@ -26,6 +14,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Distributed deployment support
 - Log rotation functionality
 - Monitoring and alerting mechanisms
+
+## [3.0.0] - 2026-11-05
+
+### Added
+
+- Connect a compatible MCP client to the gateway's `/mcp` Streamable HTTP endpoint with an existing API key. The only tool is `trigger_build`, which uses the same validation, routing, and auditing as REST triggers. See the [client setup guide](README.md#remote-mcp-interface).
+- Report accepted, rejected, or unknown trigger outcomes through MCP without automatically retrying CI requests.
+
+### Changed
+
+- Require each `jenkins.instances.<name>.url` to point to the final Jenkins base URL. The gateway no longer follows HTTP redirects, which could replay submissions or forward credentials.
+- Propagate request cancellation and request IDs through Jenkins job discovery and submission.
+- Require Go 1.25 or later for source builds. The published Docker image requires no local Go toolchain.
+
+### Security
+
+- Return an opaque caller identifier in the audit API's `api_key` field. Clients must no longer compare this field with the original credential. New audit rows store a one-way fingerprint; existing database rows and backups are not rewritten by the upgrade.
 
 ## [2.0.0] - 2026-09-29
 
@@ -151,3 +156,4 @@ None (initial version)
 [1.0.0]: https://github.com/nesnilnehc/triggermesh/releases/tag/v1.0.0
 [1.0.2]: https://github.com/nesnilnehc/triggermesh/releases/tag/v1.0.2
 [2.0.0]: https://github.com/nesnilnehc/triggermesh/releases/tag/v2.0.0
+[3.0.0]: https://github.com/nesnilnehc/triggermesh/releases/tag/v3.0.0

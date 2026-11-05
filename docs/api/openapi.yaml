@@ -4,7 +4,7 @@ info:
   description: |
     TriggerMesh is a lightweight, controllable, and auditable CI Build trigger hub service.
     This API provides a unified interface for triggering CI builds across different CI engines.
-  version: 2.0.0
+  version: 3.0.0
   contact:
     name: TriggerMesh Contributors
     url: https://github.com/nesnilnehc/triggermesh

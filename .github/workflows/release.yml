@@ -26,9 +26,12 @@ jobs:
     - name: Install build dependencies
       run: sudo apt-get update && sudo apt-get install -y gcc libc6-dev
 
-    - name: Extract version from tag
+    - name: Resolve version and image name
       id: version
-      run: echo "VERSION=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
+      run: |
+        echo "VERSION=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
+        image_name=$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')
+        echo "IMAGE=ghcr.io/$image_name" >> "$GITHUB_OUTPUT"
 
     - name: Set up Docker Buildx
       uses: docker/setup-buildx-action@v3
@@ -44,7 +47,7 @@ jobs:
       id: meta
       uses: docker/metadata-action@v5
       with:
-        images: ghcr.io/${{ github.repository }}
+        images: ${{ steps.version.outputs.IMAGE }}
         tags: |
           type=ref,event=tag
           type=semver,pattern={{version}}
@@ -74,7 +77,7 @@ jobs:
           ## Docker Image
           
           ```bash
-          docker pull ghcr.io/${{ github.repository }}:${{ steps.version.outputs.VERSION }}
+          docker pull ${{ steps.version.outputs.IMAGE }}:${{ steps.version.outputs.VERSION }}
           ```
         draft: false
         prerelease: false
